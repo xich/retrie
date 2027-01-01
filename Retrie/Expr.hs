@@ -5,6 +5,7 @@
 -- LICENSE file in the root directory of this source tree.
 --
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE StandaloneDeriving #-}
@@ -14,6 +15,7 @@ module Retrie.Expr
   ( bitraverseHsConDetails
   , getUnparened
   , grhsToExpr
+  , grhssToExpr
   , mkApps
   , mkConPatIn
   , mkEpAnn
@@ -431,6 +433,51 @@ conPatHelper _ _ = error "conPatHelper RecCon"
 grhsToExpr :: LGRHS GhcPs (LHsExpr GhcPs) -> LHsExpr GhcPs
 grhsToExpr (L _ (GRHS _ [] e)) = e
 grhsToExpr (L _ (GRHS _ (_:_) e)) = e -- not sure about this
+
+-- | Combine a match's guarded right-hand sides into one expression.
+-- Returns Nothing when a guard is not a boolean expression, so callers can
+-- skip unfold/fold instead of dropping every guard but the first.
+grhssToExpr
+  :: [LGRHS GhcPs (LHsExpr GhcPs)]
+  -> TransformT IO (Maybe (LHsExpr GhcPs))
+grhssToExpr [] = return Nothing
+grhssToExpr [grhs]
+  | L _ (GRHS _ [] _) <- grhs = return $ Just $ grhsToExpr grhs
+grhssToExpr rhss = go rhss
+  where
+    go [] = return Nothing
+    go (L _ (GRHS _ guards rhs) : rest) = do
+      mconds <- booleanGuards guards
+      case mconds of
+        Nothing -> return Nothing
+        Just [] -> return $ Just rhs
+        Just conds -> do
+          elseE <-
+            if null rest
+              then return rhs
+              else go rest >>= \case
+                Nothing -> return rhs
+                Just e -> return e
+          Just <$> foldM (\acc cond -> mkIf cond acc elseE) rhs (reverse conds)
+
+booleanGuards
+  :: [LStmt GhcPs (LHsExpr GhcPs)]
+  -> TransformT IO (Maybe [LHsExpr GhcPs])
+booleanGuards = fmap sequence . mapM booleanGuard
+
+booleanGuard
+  :: LStmt GhcPs (LHsExpr GhcPs)
+  -> TransformT IO (Maybe (LHsExpr GhcPs))
+booleanGuard (L _ (BodyStmt _ e _ _)) = return $ Just e
+booleanGuard _ = return Nothing
+
+mkIf
+  :: LHsExpr GhcPs
+  -> LHsExpr GhcPs
+  -> LHsExpr GhcPs
+  -> TransformT IO (LHsExpr GhcPs)
+mkIf cond trueE falseE =
+  mkLocA (SameLine 1) $ HsIf noAnn cond trueE falseE
 
 -------------------------------------------------------------------------------
 

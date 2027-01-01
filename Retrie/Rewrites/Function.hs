@@ -109,17 +109,20 @@ makeFunctionQuery e imps dir grhss mkAppFn (argpats, bndpats)
     (es,(_,bs')) <- runStateT (mapM patToExpr argpats) (wildSupply bs, bs)
     -- lift $ debugPrint Loud "makeFunctionQuery:e="  [showAst e]
     lhs <- mkAppFn e es
-    for rhssList $ \ grhs -> do
-      le <- mkLet lbs (grhsToExpr grhs)
-      rhs <- mkLams bndpats le
-      let
-        (pat, temp) =
-          case dir of
-            LeftToRight -> (lhs,rhs)
-            RightToLeft -> (rhs,lhs)
-      p <- pruneA pat
-      t <- pruneA temp
-      return $ addRewriteImports imps $ mkRewrite (mkQs bs') p t
+    mbody <- grhssToExpr rhssList
+    case mbody of
+      Nothing -> return []
+      Just body -> do
+        le <- mkLet lbs body
+        rhs <- mkLams bndpats le
+        let
+          (pat, temp) =
+            case dir of
+              LeftToRight -> (lhs,rhs)
+              RightToLeft -> (rhs,lhs)
+        p <- pruneA pat
+        t <- pruneA temp
+        return [addRewriteImports imps $ mkRewrite (mkQs bs') p t]
 
 backtickRules
   :: LHsExpr GhcPs
