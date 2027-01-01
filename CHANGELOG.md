@@ -1,3 +1,8 @@
+Unreleased
+
+* Unfolding a function with boolean guards now keeps every guard, instead of
+  inlining only the first right-hand side (facebookincubator/retrie#71)
+
 2.0.0 (October 4, 2026)
 
 * Project home moved from facebookincubator/retrie to xich/retrie. Report
